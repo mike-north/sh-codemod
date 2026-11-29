@@ -169,6 +169,10 @@ Other `sh-ast` failures are thrown as they are: `PrintError` for incompatible pr
 (`Minify` together with `SingleLine`), and `InputError` for text that is not well-formed Unicode
 or a rejected upstream printer option. Invalid project options throw `TypeError` with `SH_CODEMOD_SERVICE_OPTION` before parsing. `Variant` and `Filename` are not accepted.
 
+If your application imports a separate copy of `sh-ast`, match its errors by their stable `code`
+(for example, `SH_AST_SYNTAX_PARSE`). An `instanceof` check requires the class from the copy that
+created the error.
+
 ## `createEditor(text, options?)`
 
 `createEditor` parses `text` once and lets you queue edits against the nodes of that parse.
