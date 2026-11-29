@@ -219,6 +219,10 @@ The editor is `{ ast, replaceNode, insertBefore, apply }`:
 | `insertBefore(node, text)`   | Queue inserting `text` immediately before the node's first character.                           |
 | `apply()`                    | Return the original text with all queued edits applied. May be called again after queuing more. |
 
+If you import `walk` from a direct `sh-ast` dependency to traverse `editor.ast`, align that
+dependency with `sh-ast@0.13.0`. Walkers before 0.12.0 recurse once per command-chain link and
+can overflow the stack on long flat chains.
+
 `options` are `{ dialect?: LangVariant, filename?: string }`, with Bash as the default. Comments are always kept. Removed parser-option spellings are rejected. A parse failure throws the `sh-ast` error unchanged. Numeric variant refusals also pass through unchanged.
 
 ### Edit rules
