@@ -194,7 +194,11 @@ function checkedHeredocBodyEnd(
   return delimiterStart;
 }
 
-/** Captures replacement ends that differ from the full parser ranges. `null` marks unsafe ends. */
+/**
+ * Captures replacement ends that differ from the full parser ranges. `null` marks unsafe ends.
+ * Both scans use the producer's iterative walker because even a flat command chain can yield
+ * a deeply nested tree.
+ */
 function findReplacementEnds(
   parsed: ParsedFile,
   text: string,

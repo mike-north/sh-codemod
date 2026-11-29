@@ -32,7 +32,7 @@ await test('strict checks and complete API documentation are executable root res
   assert.equal(compiler.noUncheckedIndexedAccess, true);
   const api = record(JSON.parse(await readFile('api-extractor.json', 'utf8')));
   assert.equal(record(api.docModel).enabled, true);
-  assert.equal(record(manifest.dependencies)['sh-ast'], '0.10.0');
+  assert.equal(record(manifest.dependencies)['sh-ast'], '0.13.0');
   assert.deepEqual(Object.keys(record(manifest.dependencies)), ['sh-ast']);
 });
 
