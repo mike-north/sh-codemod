@@ -117,7 +117,7 @@ format(script, {
 string grammar labels with producer-native numeric values. Import constants such as
 `LangPOSIX` from `sh-ast`; there are no string aliases or local language membership lists.
 The type describes known language values, not a promise that every parser operation accepts
-each member: the pinned `sh-ast@0.10.0` parser treats zero as legacy Bash and rejects
+each member: the pinned `sh-ast@0.13.0` parser treats zero as legacy Bash and rejects
 `LangAuto` with `SH_AST_SYNTAX_INPUT`. Numeric validation remains the parser's responsibility.
 Non-numeric dialects, invalid filenames and removed option names retain service-option errors.
 
@@ -251,6 +251,8 @@ whole redirect uses its full parser range, including its closing delimiter.
 
 ### Limits
 
+- Formatting and editing accept long flat command chains. The parser still limits nested shell
+  constructs and reports `ShParseMaxDepthError` when they exceed its budget.
 - The result is not re-parsed. If you need to know a codemod produced valid shell, parse the
   output (for example with `createEditor(result)`).
 - For comments on statements, case items and array elements, use the original objects in
@@ -290,6 +292,6 @@ The test suite installs an actual tarball into an isolated ESM/CommonJS consumer
 both runtime behavior and declaration resolution. Checks cover strict TypeScript and the
 inherited API report; the broader tooling/release standards are a separate assignment.
 
-Runtime dependency: `sh-ast@0.10.0` only. The public root `parseSync` and `printSync` own
+Runtime dependency: `sh-ast@0.13.0` only. The public root `parseSync` and `printSync` own
 parsing and printing. This package bundles no Go/WASM, ESLint, analysis or harvesting code.
 `createEditor` applies source slices and does not invoke the printer or reparse its result.
