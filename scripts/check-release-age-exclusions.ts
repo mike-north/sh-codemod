@@ -8,12 +8,22 @@ const workspaceFile = 'pnpm-workspace.yaml';
 /** pnpm 11 and later wait one day by default. */
 const defaultAge = 1440;
 
-/** Globs and ranges cannot be retired by looking up an individual release. */
+/** Exact pins take a registry name without wildcards. */
 const packageName = /^(?:@[\w.-]+\/)?[\w.-]+$/u;
 
-/** Match full SemVer releases, including prerelease and build identifiers. */
+/** Match full SemVer releases with the optional v prefix pnpm accepts. */
 const exactVersion =
-  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][\da-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][\da-zA-Z-]*))*)?(?:\+[\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*)?$/u;
+  /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][\da-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][\da-zA-Z-]*))*)?(?:\+[\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*)?$/u;
+
+/** A registry timestamp identifies an instant independently of the runner's timezone. */
+const zonedTimestamp =
+  /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/u;
+
+/** Both indexes are needed to distinguish missing timestamps from unpublished versions. */
+interface IPackument {
+  readonly time: Record<string, unknown>;
+  readonly versions: Record<string, unknown>;
+}
 
 /** The clock, transport and output can be supplied by callers without changing process state. */
 interface IOptions {
@@ -24,24 +34,21 @@ interface IOptions {
   readonly write?: (message: string) => void;
 }
 
-/** Registry metadata must supply a publish-time dictionary for known packages. */
+/** Registry indexes must be dictionaries before checking which versions they contain. */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** A package that is absent from the registry has no published versions to check. */
-async function publishTimes(
+/** Only a complete, successful registry response can establish that a version is unpublished. */
+async function fetchPackument(
   name: string,
   registry: string,
   fetchRegistry: (url: URL) => Promise<Response>,
-): Promise<Record<string, unknown>> {
+): Promise<IPackument> {
   const base = registry.endsWith('/') ? registry : `${registry}/`;
   const path = encodeURIComponent(name).replace(/^%40/u, '@');
   const response = await fetchRegistry(new URL(path, base));
-  if (response.status === 404) {
-    return {};
-  }
-  if (!response.ok) {
+  if (response.status !== 200) {
     throw new Error(
       `HTTP ${String(response.status)} ${response.statusText}`.trim(),
     );
@@ -50,7 +57,29 @@ async function publishTimes(
   if (!isRecord(metadata) || !isRecord(metadata.time)) {
     throw new Error('Registry metadata is missing publish times');
   }
-  return metadata.time;
+  if (!isRecord(metadata.versions)) {
+    throw new Error('Registry metadata is missing versions');
+  }
+  return { time: metadata.time, versions: metadata.versions };
+}
+
+/** Reject invalid calendar dates before Date.parse can roll them into the following month. */
+function parsePublishTime(value: unknown): number {
+  if (typeof value !== 'string') {
+    return NaN;
+  }
+  const date = zonedTimestamp.exec(value)?.[1];
+  if (date === undefined) {
+    return NaN;
+  }
+  const midnight = new Date(`${date}T00:00:00Z`);
+  if (
+    !Number.isFinite(midnight.getTime()) ||
+    midnight.toISOString().slice(0, 10) !== date
+  ) {
+    return NaN;
+  }
+  return Date.parse(value);
 }
 
 /** Report expired exact pins while keeping any fresh alternatives on the same line. @internal */
@@ -60,7 +89,7 @@ export async function checkReleaseAgeExclusions(
     now = Date.now(),
     registry = process.env.npm_config_registry ?? 'https://registry.npmjs.org/',
     fetchRegistry = (url) =>
-      fetch(url, { signal: AbortSignal.timeout(15_000) }),
+      fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(15_000) }),
     githubActions = process.env.GITHUB_ACTIONS === 'true',
     write = console.log,
   }: IOptions = {},
@@ -71,7 +100,11 @@ export async function checkReleaseAgeExclusions(
   if (parseError) {
     throw parseError;
   }
-  const age: unknown = workspace.get('minimumReleaseAge') ?? defaultAge;
+  const setting: unknown = workspace.get('minimumReleaseAge') ?? defaultAge;
+  const age =
+    typeof setting === 'string' && setting.trim() !== ''
+      ? Number(setting)
+      : setting;
   if (typeof age !== 'number' || !Number.isFinite(age) || age < 0) {
     throw new Error(
       'minimumReleaseAge must be a finite, non-negative number of minutes',
@@ -95,19 +128,30 @@ export async function checkReleaseAgeExclusions(
     }
     const entry = item.value;
     const { line } = lines.linePos(item.range[0]);
-    const separator = entry.lastIndexOf('@');
+    // A scoped name starts with @, so the version separator can only occur later.
+    const separator = entry.indexOf('@', 1);
+    if (separator === -1) {
+      write(
+        `${workspaceFile}:${String(line)}: Info: ${JSON.stringify(entry)} is not pinned to exact versions`,
+      );
+      continue;
+    }
     const name = entry.slice(0, separator);
     const versions = entry
       .slice(separator + 1)
       .split('||')
       .map((version) => version.trim());
     if (
-      separator <= 0 ||
       !packageName.test(name) ||
       !versions.every((version) => exactVersion.test(version))
     ) {
+      status = 1;
       write(
-        `${workspaceFile}:${String(line)}: Info: ${JSON.stringify(entry)} is not pinned to exact versions`,
+        errorAt(
+          line,
+          `Unsupported release age exclusion ${JSON.stringify(entry)}. Use a package name, name glob, or exact version pin.`,
+          githubActions,
+        ),
       );
       continue;
     }
@@ -117,14 +161,16 @@ export async function checkReleaseAgeExclusions(
         ? 'Remove this entry'
         : 'Remove this line';
     try {
-      const times = await publishTimes(name, registry, fetchRegistry);
+      const packument = await fetchPackument(name, registry, fetchRegistry);
       const expired = versions.flatMap((version) => {
-        if (!Object.hasOwn(times, version)) {
+        const registryVersion = version.replace(/^v/u, '');
+        if (!Object.hasOwn(packument.time, registryVersion)) {
+          if (Object.hasOwn(packument.versions, registryVersion)) {
+            throw new Error(`Missing publish time for ${name}@${version}`);
+          }
           return [];
         }
-        const published = times[version];
-        const timestamp =
-          typeof published === 'string' ? Date.parse(published) : NaN;
+        const timestamp = parsePublishTime(packument.time[registryVersion]);
         if (!Number.isFinite(timestamp)) {
           throw new Error(`Invalid publish time for ${name}@${version}`);
         }
