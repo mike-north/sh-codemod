@@ -2,10 +2,9 @@
  * The editor preserves verified here-document closing delimiters and refuses body replacements
  * when the parser's positions give no safe end.
  *
- * mvdan/sh reports a body as ending after its closing delimiter; the editor ends the body
- * where the delimiter line begins instead. That correction must:
- * - recognise the delimiter however it is quoted (`"EOF"`, `'E\F'` where the backslash is
- *   literal), since quoting only disables expansion of the body;
+ * The parser reports a body as ending after its closing delimiter. The editor ends the body
+ * at the parser's closing-word position. That correction must:
+ * - retain the complete delimiter across the parser's supported quoting and escaping forms;
  * - apply to here-documents nested in command substitutions, including one inside another
  *   here-document's body or inside a plain redirect's target;
  * - leave nodes that end before the body's last part (an expansion early in the body) at their
@@ -42,28 +41,35 @@ function body(editor: Editor, index: number): Node {
 
 describe('delimiter word forms', () => {
   it.each([
-    ['an escaped literal backslash', 'cat <<E\\\\F\nold\nE\\F\necho next\n'],
-    ['an escaped leading backslash', 'cat <<\\\\EOF\nold\n\\EOF\n'],
-    ['a quoted leading tab', "cat <<'\tEND'\nold\n\tEND\necho next\n"],
-  ])(
-    'refuses body replacements that would delete the delimiter with %s',
-    (_label, text) => {
+    ['an escaped literal backslash', 'cat <<E\\\\F', 'E\\F\necho next\n'],
+    ['an escaped leading backslash', 'cat <<\\\\EOF', '\\EOF\n'],
+    ['a quoted leading tab', "cat <<'\tEND'", '\tEND\necho next\n'],
+    ['an ANSI-C quoted delimiter', "cat <<$'\\u754c'", '界\n'],
+    ['a literal carriage return', "cat <<'A\r'", 'A\r\n'],
+  ])('keeps the closing word with %s', (_label, header, closing) => {
+    const text = `${header}\nold 🐚\n${closing}`;
+    for (const wholeBody of [true, false]) {
       const editor = createEditor(text);
       const word = redirects(editor)[0]?.Hdoc;
-      const last = word?.Parts?.at(-1);
-      if (!word || !last) throw new Error('Expected a here-document body');
-      for (const node of [word, last]) {
-        const replace = () => {
-          editor.replaceNode(node, 'new\n');
-        };
-        expect(replace).toThrow(RangeError);
-        expect(replace).toThrow(
-          expect.objectContaining({ code: 'SH_CODEMOD_EDIT_RANGE' }),
-        );
-      }
-      expect(editor.apply()).toBe(text);
-    },
-  );
+      const node = wholeBody ? word : word?.Parts?.at(-1);
+      if (!node) throw new Error('Expected a here-document body');
+      editor.replaceNode(node, 'new\n');
+      expect(editor.apply()).toBe(`${header}\nnew\n${closing}`);
+    }
+  });
+
+  it('refuses a body replacement when the parser has no closing word', () => {
+    const source = "cat <<$'\\u754c'\nold\n";
+    const editor = createEditor(source);
+    const replace = () => {
+      editor.replaceNode(body(editor, 0), 'new\n');
+    };
+    expect(replace).toThrow(RangeError);
+    expect(replace).toThrow(
+      expect.objectContaining({ code: 'SH_CODEMOD_EDIT_RANGE' }),
+    );
+    expect(editor.apply()).toBe(source);
+  });
 
   it('keeps a double-quoted delimiter', () => {
     const editor = createEditor('cat <<"EOF"\nhi\nEOF\necho x\n');

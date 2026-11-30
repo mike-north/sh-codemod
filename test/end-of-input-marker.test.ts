@@ -38,9 +38,11 @@ describe.each(['\u0080', '\u0081'])(
       },
     );
 
-    it('normalizes CRLF without dropping a quoted heredoc body or later code', () => {
-      const text = `cat <<'EOF'\nabc${character}def\nEOF\neval "$x"\n`;
-      expect(format(text.replaceAll('\n', '\r\n'))).toBe(text);
+    it('normalizes shell line endings and keeps CRLF in a quoted heredoc body', () => {
+      const text = `cat <<'EOF'\r\nabc${character}def\r\nEOF\r\neval "$x"\r\n`;
+      const expected = `cat <<'EOF'\nabc${character}def\r\nEOF\neval "$x"\n`;
+      expect(format(text)).toBe(expected);
+      expect(format(expected)).toBe(expected);
     });
 
     it.each(fixtures(character))(

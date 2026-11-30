@@ -223,7 +223,7 @@ describe('packed install (issue #180, criterion 7)', () => {
         name: 'sh-codemod-fixture',
         version: '1.0.0',
         private: true,
-        dependencies: { 'sh-codemod': `file:${tarball}`, 'sh-ast': '0.13.0' },
+        dependencies: { 'sh-codemod': `file:${tarball}`, 'sh-ast': '0.14.0' },
       }),
     );
     writeFileSync(
