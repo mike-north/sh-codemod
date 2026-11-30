@@ -72,6 +72,7 @@
     "check:syncpack": "syncpack lint",
     "check:changesets": "node scripts/check-release.ts changesets",
     "check:versions": "node scripts/check-release.ts versions",
+    "check:release-age": "node scripts/check-release-age-exclusions.ts",
     "check:release": "pnpm check:changesets && pnpm check:versions",
     "check:publishing": "node scripts/publishing.ts check",
     "build:docs": "node scripts/api.ts update",

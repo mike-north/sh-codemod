@@ -136,15 +136,16 @@ function gateCommands(config: IWorkflow): readonly string[] {
       'check:changesets',
       'check:versions',
       'test:ecosystem-map',
+      'check:release-age',
       'build',
       'check',
       'test',
     ].map((command) => `env -u NO_COLOR nice pnpm ${command}`),
   );
-  // Limit this job to local validation; no setup, trust, release or publication command belongs here.
+  // Limit this job to validation; setup, trust, release and publication belong elsewhere.
   for (const command of commands) {
     expect(command).toMatch(
-      /^env -u NO_COLOR nice pnpm (?:install --frozen-lockfile|check:changesets|check:versions|test:ecosystem-map|build|check|test)$/u,
+      /^env -u NO_COLOR nice pnpm (?:install --frozen-lockfile|check:changesets|check:versions|test:ecosystem-map|check:release-age|build|check|test)$/u,
     );
   }
   return commands;
@@ -204,7 +205,7 @@ function runGates(
 }
 
 describe('standalone CI delivery', () => {
-  it('runs frozen install, build, check and test on every branch push and PR, excluding tag pushes', () => {
+  it('runs validation on every branch push and PR, excluding tag pushes', () => {
     expect(runGates(workflow())).toEqual({
       status: 0,
       calls: [
@@ -212,6 +213,7 @@ describe('standalone CI delivery', () => {
         'check:changesets',
         'check:versions',
         'test:ecosystem-map',
+        'check:release-age',
         'build',
         'check',
         'test',
@@ -224,6 +226,7 @@ describe('standalone CI delivery', () => {
     'check:changesets',
     'check:versions',
     'test:ecosystem-map',
+    'check:release-age',
     'build',
     'check',
     'test',
@@ -231,7 +234,7 @@ describe('standalone CI delivery', () => {
     const result = runGates(workflow(), gate);
     expect(result.status).toBe(37);
     const policy = ['check:changesets', 'check:versions', 'test:ecosystem-map'];
-    const ordinary = ['build', 'check', 'test'];
+    const ordinary = ['check:release-age', 'build', 'check', 'test'];
     const prefix = ['install --frozen-lockfile', ...policy];
     expect(result.calls).toEqual(
       gate === 'install' || policy.includes(gate)
