@@ -10,7 +10,7 @@
   },
   "packageManager": "pnpm@12.16.1",
   "dependencies": {
-    "sh-ast": "0.13.0"
+    "sh-ast": "0.14.0"
   },
   "devDependencies": {
     "@changesets/assemble-release-plan": "7.0.0",

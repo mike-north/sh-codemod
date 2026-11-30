@@ -6,8 +6,8 @@
  * - UTF-8 encodes U+0000..U+007F in 1 byte, U+0080..U+07FF in 2, U+0800..U+FFFF in 3 and
  *   U+10000.. in 4 (the last as a UTF-16 surrogate pair). The parser reports byte offsets, so
  *   an edit after a character at each width boundary must still land on the right word.
- * - Only a `\r` immediately followed by `\n` is a line ending; a `\r` elsewhere inside a
- *   node's reported extent is part of that node and is replaced with it.
+ * - A carriage return inside a literal is replaced with that literal, including when the
+ *   parser retains it immediately before a newline.
  * - Comments are kept so they can be edited, including ones the parser attaches to a case
  *   clause or an array element rather than to a statement.
  *
@@ -75,6 +75,29 @@ describe('carriage returns', () => {
       throw new Error('no quoted literal');
     editor.replaceNode(inner.Parts[0], 'X');
     expect(editor.apply()).toBe('echo "X" b\n');
+  });
+
+  it.each([
+    ['Lit', "echo '🐚'new\necho done\n"],
+    ['Word', 'echo new\necho done\n'],
+    ['Stmt', 'new\necho done\n'],
+  ])(
+    'replaces a literal carriage return at the end of a %s',
+    (type, output) => {
+      const editor = createEditor("echo '🐚'\\\r\necho done\n");
+      const index = type === 'Stmt' ? 0 : 1;
+      editor.replaceNode(required(nodesOfType(editor, type)[index]), 'new');
+      expect(editor.apply()).toBe(output);
+    },
+  );
+
+  it('replaces a parameter expansion split by a line continuation', () => {
+    const editor = createEditor('echo 🐚 $\\\n{name}\necho done\n');
+    editor.replaceNode(
+      required(nodesOfType(editor, 'ParamExp')[0]),
+      '${other}',
+    );
+    expect(editor.apply()).toBe('echo 🐚 ${other}\necho done\n');
   });
 });
 

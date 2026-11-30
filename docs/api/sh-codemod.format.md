@@ -6,7 +6,7 @@
 
 Formats shell source into the canonical text of mvdan/sh's printer (the `shfmt` style).
 
-The text is parsed and printed through `sh-ast`<!-- -->, so the result is determined by the AST alone: layout, blank-line runs and `\r\n` line endings in the input do not survive, while comments and here-document bodies do. Formatting is idempotent.
+The text is parsed and printed through `sh-ast`<!-- -->, so the result is determined by the AST alone. The printer normalizes layout, blank-line runs and shell line endings. It preserves comments and literal data, including carriage returns in quoted here-document bodies. Formatting is idempotent.
 
 **Signature:**
 

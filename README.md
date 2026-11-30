@@ -79,7 +79,8 @@ format('if true;then\n    echo   hi # greet\nfi');
 `format` parses `text` and prints the syntax tree, so the result depends only on the tree:
 
 - Indentation, spacing and runs of blank lines are normalized (a single blank line is kept).
-- Comments and here-document bodies are kept verbatim; `\r\n` line endings come out as `\n`.
+- The printer keeps comments and here-document body text. It normalizes shell line endings to `\n`
+  and preserves literal carriage returns, including in quoted here-document bodies.
 - The result ends in a newline. An empty input formats to `"\n"`.
 - Formatting is idempotent, `format(format(x)) === format(x)`, for every option except the two listed under [Known exceptions](#known-exceptions).
 
@@ -117,7 +118,7 @@ format(script, {
 string grammar labels with producer-native numeric values. Import constants such as
 `LangPOSIX` from `sh-ast`; there are no string aliases or local language membership lists.
 The type describes known language values, not a promise that every parser operation accepts
-each member: the pinned `sh-ast@0.13.0` parser treats zero as legacy Bash and rejects
+each member: the pinned `sh-ast@0.14.0` parser treats zero as legacy Bash and rejects
 `LangAuto` with `SH_AST_SYNTAX_INPUT`. Numeric validation remains the parser's responsibility.
 Non-numeric dialects, invalid filenames and removed option names retain service-option errors.
 
@@ -220,8 +221,9 @@ The editor is `{ ast, replaceNode, insertBefore, apply }`:
 | `apply()`                    | Return the original text with all queued edits applied. May be called again after queuing more. |
 
 If you import `walk` from a direct `sh-ast` dependency to traverse `editor.ast`, align that
-dependency with `sh-ast@0.13.0`. Walkers before 0.12.0 recurse once per command-chain link and
-can overflow the stack on long flat chains.
+dependency with `sh-ast@0.14.0`. Walkers before 0.12.0 recurse once per command-chain link and
+can overflow the stack on long flat chains. In Zsh, reverse-subscript patterns expose ordinary
+word parts, so `walk` visits substitutions inside patterns such as `${a[(r)${b[1]}]}`.
 
 `options` are `{ dialect?: LangVariant, filename?: string }`, with Bash as the default. Comments are always kept. Removed parser-option spellings are rejected. A parse failure throws the `sh-ast` error unchanged. Numeric variant refusals also pass through unchanged.
 
@@ -252,10 +254,11 @@ preserves its terminator (`;`, `&`, or the dialect equivalent). When replacement
 the same parsed terminator, it supplies that terminator once. If its here-document body
 follows that terminator, keep the redirect in the replacement header to retain the association.
 
-A word that ends a `\r\n` line is edited without its `\r`. A here-document body replacement
-ends before its verified closing delimiter. When the parser's positions do not give a safe
-bound, `replaceNode` throws `RangeError` with code `SH_CODEMOD_EDIT_RANGE`. A replacement of the
-whole redirect uses its full parser range, including its closing delimiter.
+Edits preserve `\r\n` line endings and include a `\r` that the parser retains in a word's literal
+value. A here-document body replacement ends at the parser's `Redirect.ClosePos` before the
+closing delimiter. When the parser's positions do not give a safe bound, `replaceNode` throws
+`RangeError` with code `SH_CODEMOD_EDIT_RANGE`. A whole-redirect replacement removes the closing
+word up to any literal `\r` at its end.
 
 ### Limits
 
@@ -300,6 +303,6 @@ The test suite installs an actual tarball into an isolated ESM/CommonJS consumer
 both runtime behavior and declaration resolution. Checks cover strict TypeScript and the
 inherited API report; the broader tooling/release standards are a separate assignment.
 
-Runtime dependency: `sh-ast@0.13.0` only. The public root `parseSync` and `printSync` own
+Runtime dependency: `sh-ast@0.14.0` only. The public root `parseSync` and `printSync` own
 parsing and printing. This package bundles no Go/WASM, ESLint, analysis or harvesting code.
 `createEditor` applies source slices and does not invoke the printer or reparse its result.

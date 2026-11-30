@@ -1,6 +1,5 @@
 /** Source-bound text edits preserve untouched bytes and reject ambiguous or unowned ranges. */
 import {
-  DashHdoc,
   InputError,
   LangError,
   ParseError,
@@ -13,7 +12,6 @@ import {
   type ParseOptions,
   type ParsedFile,
   type Redirect,
-  type Word,
 } from 'sh-ast';
 import { serviceParseOptions } from './service-options.js';
 import type { LangVariant } from 'sh-ast';
@@ -108,24 +106,6 @@ function buildByteToUtf16(text: string): Int32Array {
   return table;
 }
 
-/**
- * Pulls `end` back over a `\r` that belongs to a `\r\n` line ending rather than to the node.
- *
- * mvdan/sh drops that `\r` from a word's value but still counts it in the word's end offset, so
- * the reported range of a word that ends a CRLF line reaches one character too far. Replacing
- * that range would delete the line ending's `\r`. A node never legitimately ends between the
- * `\r` and `\n` of one line ending, so the `\r` is always safe to leave out.
- */
-function trimLineTerminatorCarriageReturn(
-  text: string,
-  start: number,
-  end: number,
-): number {
-  return end > start && text[end - 1] === '\r' && text[end] === '\n'
-    ? end - 1
-    : end;
-}
-
 /** Whether `value` has the shape of a syntax record: a non-array object with a string `Type`. */
 function isNodeLike(value: unknown): value is Node {
   return (
@@ -136,96 +116,67 @@ function isNodeLike(value: unknown): value is Node {
   );
 }
 
-/** Reads a `GoString` field as text; the parser hands back bytes only for non-UTF-8 content. */
-function goText(value: string | Uint8Array): string {
-  return typeof value === 'string' ? value : new TextDecoder().decode(value);
-}
-
 /**
- * A candidate delimiter from literal and quoted-literal AST parts. The caller must verify it
- * against the reported end before using it as a bound.
- */
-function delimiterText(word: Word): string | undefined {
-  let result = '';
-  for (const part of word.Parts ?? []) {
-    if (part?.Type === 'Lit') result += goText(part.Value).replaceAll('\\', '');
-    else if (part?.Type === 'SglQuoted') result += goText(part.Value);
-    else if (part?.Type === 'DblQuoted') {
-      for (const inner of part.Parts ?? []) {
-        if (inner?.Type !== 'Lit') return undefined;
-        result += goText(inner.Value);
-      }
-    } else return undefined;
-  }
-  return result;
-}
-
-/**
- * Checks the closing line identified by the parser's end coordinates. If the candidate matches,
- * the body ends before the delimiter word, including any `<<-` indentation as in `Lit.Value`.
- * The pinned parser includes the delimiter in the reported body range. Until it supplies separate
- * bounds, an unverified end has no safe replacement range.
+ * The parser includes the closing word in the reported body range. `ClosePos` identifies the
+ * end of the editable body, including any `<<-` indentation. A body without a reliable closing
+ * position has no safe replacement range.
  */
 function checkedHeredocBodyEnd(
   redirect: Redirect,
   bounds: NodePositions,
-  text: string,
   byteToUtf16: Int32Array,
 ): number | null {
-  const delimiter = redirect.Word && delimiterText(redirect.Word);
-  // A delimiter that starts with a literal tab needs bounds that distinguish it from indentation.
-  if (delimiter == null || delimiter.startsWith('\t')) return null;
-  const { Pos, End } = bounds;
-  const start = byteToUtf16[Pos.Offset] ?? -1;
-  const reportedEnd = byteToUtf16[End.Offset] ?? -1;
-  const lineStart = byteToUtf16[End.Offset - End.Col + 1] ?? -1;
-  if (start < 0 || reportedEnd < 0 || End.Col === 0 || lineStart <= start)
-    return null;
-  const end = trimLineTerminatorCarriageReturn(text, start, reportedEnd);
-  const delimiterStart = end - delimiter.length;
+  const { ClosePos: close } = redirect;
   if (
-    delimiterStart < lineStart ||
-    text.slice(delimiterStart, end) !== delimiter
-  )
+    !close.IsValid ||
+    close.IsRecovered ||
+    close.OffsetOverflow ||
+    close.Offset < bounds.Pos.Offset ||
+    close.Offset > bounds.End.Offset
+  ) {
     return null;
-  const indent = text.slice(lineStart, delimiterStart);
-  if (indent !== '' && (redirect.Op !== DashHdoc || !/^\t*$/.test(indent)))
-    return null;
-  return delimiterStart;
+  }
+  const end = byteToUtf16[close.Offset] ?? -1;
+  return end < 0 ? null : end;
 }
 
 /**
- * Captures replacement ends that differ from the full parser ranges. `null` marks unsafe ends.
- * Both scans use the producer's iterative walker because even a flat command chain can yield
- * a deeply nested tree.
+ * Finds adjusted replacement ends (`null` marks an unsafe end) and the ends that include a
+ * literal carriage return. A literal and its enclosing word or statement can share the same
+ * end offset. Use the producer's iterative walker for deeply nested trees.
  */
-function findReplacementEnds(
-  parsed: ParsedFile,
-  text: string,
-  byteToUtf16: Int32Array,
-): Map<Node, number | null> {
-  const ends = new Map<Node, number | null>();
+function findEditBoundaries(parsed: ParsedFile, byteToUtf16: Int32Array) {
+  const replacementEnds = new Map<Node, number | null>();
+  const literalCarriageReturnEnds = new Set<number>();
   walk(parsed.File, (node) => {
     if (node?.Type === 'Stmt' && node.Semicolon.IsValid) {
-      ends.set(node, byteToUtf16[node.Semicolon.Offset] ?? -1);
+      replacementEnds.set(node, byteToUtf16[node.Semicolon.Offset] ?? -1);
+    }
+    if (
+      node?.Type === 'Lit' &&
+      (typeof node.Value === 'string'
+        ? node.Value.endsWith('\r')
+        : node.Value.at(-1) === 0x0d)
+    ) {
+      literalCarriageReturnEnds.add(byteToUtf16[node.ValueEnd.Offset] ?? -1);
     }
     if (node?.Type !== 'Redirect') return true;
     const body = node.Hdoc;
     const bounds = body && parsed.Positions.get(body);
     if (!body || !bounds) return true;
-    const end = checkedHeredocBodyEnd(node, bounds, text, byteToUtf16);
+    const end = checkedHeredocBodyEnd(node, bounds, byteToUtf16);
     walk(body, (inner) => {
       if (
         inner &&
         parsed.Positions.get(inner)?.End.Offset === bounds.End.Offset
       ) {
-        ends.set(inner, end);
+        replacementEnds.set(inner, end);
       }
       return true;
     });
     return true;
   });
-  return ends;
+  return { literalCarriageReturnEnds, replacementEnds };
 }
 
 /** Identifies an edit whose source extent cannot be used safely. */
@@ -310,7 +261,10 @@ function createEditor(text: string, options: EditorOptions = {}): Editor {
   const parseOptions = serviceParseOptions('createEditor', options);
   const parsed = parseWithPositionsSync(text, parseOptions);
   const byteToUtf16 = buildByteToUtf16(text);
-  const replacementEnds = findReplacementEnds(parsed, text, byteToUtf16);
+  const { literalCarriageReturnEnds, replacementEnds } = findEditBoundaries(
+    parsed,
+    byteToUtf16,
+  );
   const edits: QueuedEdit[] = [];
 
   /** The node's UTF-16 range in `text`, or a rejection when the node is not from this parse. */
@@ -341,7 +295,17 @@ function createEditor(text: string, options: EditorOptions = {}): Editor {
     ) {
       return [start, reportedEnd];
     }
-    return [start, trimLineTerminatorCarriageReturn(text, start, end)];
+    // The parser can include a line ending's CR in a node's range while dropping it from
+    // the literal value. Leave that CR in place to preserve the original line ending.
+    if (
+      end > start &&
+      !literalCarriageReturnEnds.has(end) &&
+      text[end - 1] === '\r' &&
+      text[end] === '\n'
+    ) {
+      return [start, end - 1];
+    }
+    return [start, end];
   }
 
   /** Queues one edit, stamping it so ties at one position resolve in queue order. */

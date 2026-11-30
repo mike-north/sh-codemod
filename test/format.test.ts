@@ -146,6 +146,26 @@ describe('idempotence', () => {
       output: 'cat <<EOF\n  x  y\nEOF\necho a\n',
     },
     {
+      name: 'ANSI-C quoted here-document delimiter with a literal carriage return',
+      input: "cat   <<$'\\rEND'\nkeep\n\rEND\n",
+      output: "cat <<$'\\rEND'\nkeep\n\rEND\n",
+    },
+    {
+      name: 'indented here-document keeps a data tab after a continuation',
+      input: 'if true; then\ncat <<-EOF\n\ta\\\n\tb\n\tEOF\nfi\n',
+      output: 'if true; then\n\tcat <<-EOF\n\t\ta\\\n\tb\n\tEOF\nfi\n',
+    },
+    {
+      name: 'literal carriage return after a backslash is preserved',
+      input: "echo   '🐚'\\\r\necho done\n",
+      output: "echo '🐚'\\\r\necho done\n",
+    },
+    {
+      name: 'continuation after a dollar sign is removed from a parameter expansion',
+      input: 'echo 🐚 $\\\n{name}\necho done\n',
+      output: 'echo 🐚 ${name}\necho done\n',
+    },
+    {
       name: 'CRLF comment as the last line, without a final newline',
       input: 'echo hi\r\n# c',
       output: 'echo hi\n# c\n',
