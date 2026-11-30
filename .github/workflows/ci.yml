@@ -51,6 +51,10 @@
           "run": "env -u NO_COLOR nice pnpm test:ecosystem-map"
         },
         {
+          "name": "Check pnpm release age exclusions",
+          "run": "env -u NO_COLOR nice pnpm check:release-age"
+        },
+        {
           "name": "Build",
           "run": "env -u NO_COLOR nice pnpm build"
         },
