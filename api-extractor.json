@@ -19,6 +19,14 @@
   },
   "messages": {
     "extractorMessageReporting": {
+      "ae-missing-release-tag": {
+        "logLevel": "error",
+        "addToApiReportFile": false
+      },
+      "ae-internal-missing-underscore": {
+        "logLevel": "error",
+        "addToApiReportFile": false
+      },
       "ae-forgotten-export": {
         "logLevel": "error",
         "addToApiReportFile": false

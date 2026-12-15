@@ -1,4 +1,2 @@
 allowBuilds:
   esbuild: true
-minimumReleaseAgeExclude:
-  - sh-ast@0.14.0 # Remove after 2026-12-01T15:51:30.994Z, once the release clears the minimum age.
