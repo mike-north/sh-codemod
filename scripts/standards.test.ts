@@ -32,6 +32,16 @@ await test('strict checks and complete API documentation are executable root res
   assert.equal(compiler.noUncheckedIndexedAccess, true);
   const api = record(JSON.parse(await readFile('api-extractor.json', 'utf8')));
   assert.equal(record(api.docModel).enabled, true);
+  const extractorMessages = record(
+    record(api.messages).extractorMessageReporting,
+  );
+  for (const message of [
+    'ae-missing-release-tag',
+    'ae-internal-missing-underscore',
+    'ae-forgotten-export',
+  ]) {
+    assert.equal(record(extractorMessages[message]).logLevel, 'error', message);
+  }
   assert.equal(record(manifest.dependencies)['sh-ast'], '0.14.0');
   assert.deepEqual(Object.keys(record(manifest.dependencies)), ['sh-ast']);
 });

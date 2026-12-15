@@ -2,6 +2,7 @@
 import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 import eslintComments from '@eslint-community/eslint-plugin-eslint-comments';
+import apiExtractor from '@api-extractor-tools/eslint-plugin';
 import eslintConfigPrettier from 'eslint-config-prettier';
 
 export default defineConfig(
@@ -47,6 +48,22 @@ export default defineConfig(
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
+    },
+  },
+  {
+    // The modules API Extractor reports on. Every rule is an error so that
+    // release-tag mistakes show up in the editor, before `pnpm check:api-report`.
+    files: ['src/**/*.ts'],
+    plugins: { '@api-extractor-tools': apiExtractor },
+    rules: {
+      '@api-extractor-tools/missing-release-tag': 'error',
+      '@api-extractor-tools/override-keyword': 'error',
+      '@api-extractor-tools/forgotten-export': 'error',
+      '@api-extractor-tools/incompatible-release-tags': 'error',
+      '@api-extractor-tools/extra-release-tag': 'error',
+      '@api-extractor-tools/public-on-private-member': 'error',
+      '@api-extractor-tools/public-on-non-exported': 'error',
+      '@api-extractor-tools/valid-enum-type': 'error',
     },
   },
   {

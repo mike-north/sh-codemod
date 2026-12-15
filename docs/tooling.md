@@ -1,6 +1,6 @@
 # Repository tooling
 
-Use Node 24.14.0, native pnpm 12.16.1 and TypeScript 6.0.3. Run `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm check`, then `pnpm test`. Tests cap Vitest at two workers. Strict checking covers source, tests, authored type fixtures, build helpers and configuration. Suppressions require individual durable reasons; unused suppressions fail.
+Use Node 24.14.0, native pnpm 12.16.1 and TypeScript 6.0.3. Run `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm check`, then `pnpm test`. Tests cap Vitest at two workers. Strict checking covers source, tests, authored type fixtures, build helpers and configuration. Suppressions require individual durable reasons; unused suppressions fail. The public source modules are also linted with `@api-extractor-tools/eslint-plugin`, and API Extractor treats a missing release tag or an `@internal` export without a leading underscore as an error, so every export is documented and tagged before it reaches the report.
 
 `pnpm build` emits ESM/CJS runtime files and matching `.d.ts`/`.d.cts` rollups. `pnpm check:api-report` checks the reviewed root signature and the complete generated page set. `pnpm build:docs` explicitly accepts report/documentation updates. Input `dist/index.d.ts` is separate from the published rollup. Real packed consumers verify both module and declaration routes.
 

@@ -122,6 +122,22 @@ await test('unknown narrowed before use passes without suppression', async () =>
   );
 });
 
+await test('an untagged export from a published source module fails lint', async () => {
+  const eslint = new ESLint();
+  const [result] = await eslint.lintText(
+    '/** Probe export without a release tag. */\nexport const probe = 1;\n',
+    { filePath: 'src/format.ts' },
+  );
+  assert.ok(result, 'ESLint must return a result for the supplied source');
+  assert.ok(
+    result.messages.some(
+      (message) =>
+        message.severity === 2 &&
+        message.ruleId === '@api-extractor-tools/missing-release-tag',
+    ),
+  );
+});
+
 /** Temporary workspaces exercise the same compiler and CLIs that CI invokes. */
 async function fixture(run: (root: string) => Promise<void>): Promise<void> {
   await mkdir('.tmp', { recursive: true });
